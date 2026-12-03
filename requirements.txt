@@ -1,5 +1,28 @@
-matplotlib==3.10.8
-nirfsg==1.0.1
+# Python 3.12 (zarr >= 3.4 needs it)
+
+# QICK client: must match the software version on the RFSoC boards ("QICK running on RFSoC4x2, software version 0.2.381")
+qick==0.2.381
+Pyro4
+
 numpy==2.4.1
-pyvisa==1.16.1
+scipy
 xarray==2025.12.0
+zarr>=3.4            # 3.1.3 - 3.3: random PermissionError when writing to a network drive on Windows (no retry of the rename)
+dask
+pyyaml
+ruamel.yaml          # update_params: writes the yaml back with its comments
+tqdm
+
+# notebooks
+matplotlib==3.10.8
+ipympl
+ipywidgets
+nest_asyncio
+ipykernel
+
+# instruments
+pyvisa==1.16.1
+python-vxi11        # import vxi11; SRS SIM900 through the GPIB-LAN gateway
+
+# analysis
+qutip

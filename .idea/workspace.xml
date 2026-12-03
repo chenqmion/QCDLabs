@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="b9d8305d-b45c-4894-b2e8-97d7177e5232" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/.gitignore" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/QCDLabs.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/QCDLabs.iml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/vcs.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/bku/double_conversion_mixer/instr_double_conversion_mixer.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/bku/helper_Q.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/bku/helper_dataset_manager.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/bku/helper_sweep_bku.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/helper_sweep.py" beforeDir="false" afterPath="$PROJECT_DIR$/helper/helper_sweep.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/helper/sweep_configure.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/Agilent/instr_N9928A.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/Agilent/instr_N9928A.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/NI/check_pxi.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/RS/instr_FSV40.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/RS/instr_FSV40.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/RS/instr_ZNB40.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/RS/instr_ZNB40.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/SRS/instr_SIM900.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/SRS/instr_SIM900.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/Valon/instr_Valon5015.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/Valon/instr_Valon5015.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/class_instr.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/class_instr.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/virtual_instrument.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/RBSupport.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_1.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_2.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_3.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_named_server.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_resonator.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/Test_4x2_v2.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/class_drx_bku.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/class_rox.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/class_wave.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/named_server_0.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/named_server_1.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/program_qubit.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/program_simple.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/test_1-Copy1.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/test_2-Copy1.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/test_3-Copy1.ipynb" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/bku/tool_pulse.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/class_AveProg.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/class_AveProg.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/class_NDAveProg.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/class_NDAveProg.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/class_net.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/class_net.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/class_sweep.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/class_sweep.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/composer_v1.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/composer_v1.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/helper_plot.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/helper_unit.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/instr_xilinx_cluster_v1.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/instr_xilinx_cluster_v1.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/instrument/xilinx_qick/instr_xilinx_v1.py" beforeDir="false" afterPath="$PROJECT_DIR$/instrument/xilinx_qick/instr_xilinx_v1.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/requirements.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_double_conversion_mixer.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_qick.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_qick_v2.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_qick_v2_resonator.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_qick_v2_resonator_2.py" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/test_qick_v2_resonator_3.py" beforeDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;customColor&quot;: &quot;&quot;,
+  &quot;associatedIndex&quot;: 2
+}</component>
+  <component name="ProjectId" id="3MyEEQK1ttXKYdFwRkahQaQhg78" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "ai.playground.ignore.import.keys.banner.in.settings": "true",
+    "git-widget-placeholder": "master",
+    "ignore.virus.scanning.warn.message": "true",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "vue.rearranger.settings.migration": "true"
+  }
+}]]></component>
+  <component name="SharedIndexes">
+    <attachedChunks>
+      <set>
+        <option value="bundled-js-predefined-d6986cc7102b-9b0f141eb926-JavaScript-PY-253.33813.30" />
+        <option value="bundled-python-sdk-929bdeb5c976-6d6dccd035ac-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-253.33813.30" />
+      </set>
+    </attachedChunks>
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="b9d8305d-b45c-4894-b2e8-97d7177e5232" name="Changes" comment="" />
+      <created>1796314295220</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1796314295220</updated>
+      <workItem from="1796314296825" duration="443000" />
+      <workItem from="1796314844052" duration="124000" />
+      <workItem from="1796315273328" duration="1248000" />
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+</project>

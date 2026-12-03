@@ -1,10 +1,9 @@
-import socket
-import time
 import numpy as np
 import xarray as xr
-
+import os
 import sys
-sys.path.insert(0, '../instrument/')
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from class_instr import instr
 
 class FSV40(instr):
@@ -42,10 +41,10 @@ class FSV40(instr):
     # settings 
     def center_frequency(self, center_frequency_hz = None):
         command = "SENS:FREQ:CENT"
-        if (center_frequency_hz != None):
+        if center_frequency_hz is not None:
             self._send_command(command + f" {center_frequency_hz:.3f} Hz")
-            _start_frequency = self.start_frequency(force_read=True)
-            _stop_frequency = self.stop_frequency(force_read=True)
+            self.start_frequency(force_read=True)     # update the cached start / stop
+            self.stop_frequency(force_read=True)
         else:
             response = self._send_command(command + "?")
 
@@ -53,65 +52,65 @@ class FSV40(instr):
         
     def span(self, frequency_hz = None):
         command = "SENS:FREQ:SPAN"
-        if (frequency_hz != None):
+        if frequency_hz is not None:
             self._send_command(command + f" {frequency_hz:.3f} Hz")
-            _start_frequency = self.start_frequency(force_read=True)
-            _stop_frequency = self.stop_frequency(force_read=True)
+            self.start_frequency(force_read=True)     # update the cached start / stop
+            self.stop_frequency(force_read=True)
         else:
             response = self._send_command(command + "?")
             return response
 
     def start_frequency(self, start_frequency_hz=None, force_read=False):
         command = "SENS:FREQ:STARt"
-        if (start_frequency_hz != None):
+        if start_frequency_hz is not None:
             self._send_command(command + f" {start_frequency_hz:.3f} Hz")
             self._start_frequency = start_frequency_hz
         else:
-            if force_read or (self._start_frequency == None):
+            if force_read or self._start_frequency is None:
                 response = self._send_command(command + "?")
                 self._start_frequency = float(response)
             return self._start_frequency
 
     def stop_frequency(self, stop_frequency_hz=None, force_read=False):
         command = "SENS:FREQ:STOP"
-        if (stop_frequency_hz != None):
+        if stop_frequency_hz is not None:
             self._send_command(command + f" {stop_frequency_hz:.3f} Hz")
             self._stop_frequency = stop_frequency_hz
         else:
-            if force_read or (self._stop_frequency == None):
+            if force_read or self._stop_frequency is None:
                 response = self._send_command(command + "?")
                 self._stop_frequency = float(response)
             return self._stop_frequency
         
     def if_frequency(self, if_frequency_hz=None, force_read=False):
         command = "BAND:RES"
-        if (if_frequency_hz != None):
+        if if_frequency_hz is not None:
             self._send_command(command + f" {if_frequency_hz:.3f} Hz")
             self._if_frequency = if_frequency_hz
         else:
-            if force_read or (self._if_frequency == None):
+            if force_read or self._if_frequency is None:
                 response = self._send_command(command + "?")
                 self._if_frequency = float(response)
             return self._if_frequency
 
     def video_frequency(self, video_frequency_hz = None, force_read=False):
         command = "BAND:VID"
-        if (video_frequency_hz != None):
+        if video_frequency_hz is not None:
             self._send_command(command + f" {video_frequency_hz:.3f} Hz")
             self._video_frequency = video_frequency_hz
         else:
-            if force_read or (self._video_frequency == None):
+            if force_read or self._video_frequency is None:
                 response = self._send_command(command + "?")
                 self._video_frequency = float(response)
             return self._video_frequency
 
     def points(self, n_p=None, force_read=False):
         command = "SENS:SWE:POIN"
-        if (n_p != None):
+        if n_p is not None:
             self._send_command(command + f" {n_p:1d}")
             self._points = n_p
         else:
-            if force_read or (self._points == None):
+            if force_read or self._points is None:
                 response = self._send_command(command + "?")
                 self._points = int(response)
             return self._points
@@ -121,22 +120,22 @@ class FSV40(instr):
             self._send_command("AVERage:STATe ON")
         
         command = "AVERage:COUNt"
-        if (n_ave != None):
+        if n_ave is not None:
             self._send_command(command + f" {n_ave:1d}")
             self._average = n_ave
         else:
-            if force_read or (self._average == None):
+            if force_read or self._average is None:
                 response = self._send_command(command + "?")
                 self._average = int(response)
             return self._average
 
     def reference(self, ref_source = None, force_read=False):
         command = ":SOURce:ROSCillator:SOURce"
-        if (ref_source != None):
+        if ref_source is not None:
             self._send_command(command + f" {ref_source}")
             self._reference = ref_source
         else:
-            if force_read or (self._reference == None):
+            if force_read or self._reference is None:
                 response = self._send_command(command + "?")
                 self._reference = response
             return self._reference

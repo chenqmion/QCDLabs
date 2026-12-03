@@ -1,31 +1,26 @@
-import numpy as np
-import xarray as xr
-import itertools
-import shutil
-import zarr
-import dask.array as da
-import copy
-# from tqdm import tqdm
-from tqdm.notebook import tqdm, trange
-
 import os
-os.environ["ZARR_CONCURRENCY"] = "0"
+import shutil
+import itertools
 
-import sys
+import numpy as np
+import zarr
+import xarray as xr
+from tqdm.notebook import tqdm
 
-driver_path = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, driver_path)
-
-import sweep_configure as scfg
 
 def do_sweep(config_device, config_sweep, get_trace, file_path, flag_init=True):
-    flag_init = _prepare_output(file_path, flag_init)
-    # inst_name = get_trace.__self__.name
+    """Software sweep: set every point of config_sweep, call get_trace() and write the trace into a zarr store.
 
-    sweep_axes = scfg.sweep_axis_list(config_sweep)
-    static_coords = scfg.static_coords(
-        scfg.instr_status_coords(config_device), sweep_axes
-    )
+    config_device: instruments whose status is stored with the data (scalar coordinates)
+    config_sweep:  [axis, ...], axis = [[func, arg_name, values], ...]; the entries of one axis are stepped together.
+                   func is a method of an instrument; the data axis is called '<instrument name>_<arg_name>'.
+                   [] measures a single point (e.g. when the card sweeps everything with the tProc).
+    flag_init:     True: start a new store; False: write into the existing one
+    """
+    flag_init = _prepare_output(file_path, flag_init)
+
+    sweep_axes = _sweep_axis_list(config_sweep)
+    static_coords = _static_coords(_instr_status_coords(config_device), sweep_axes)
 
     sweep_shape = [len(axis['vals'][0]) for axis in sweep_axes]
     total_steps = int(np.prod(sweep_shape))
@@ -45,12 +40,11 @@ def do_sweep(config_device, config_sweep, get_trace, file_path, flag_init=True):
 
             if not initialized:
                 _init_zarr_store(file_path, trace, sweep_axes, sweep_dims, flag_init)
+                store = zarr.open_group(file_path, mode='r+')
+                grid = _sweep_grid(store, sweep_dims)
                 initialized = True
 
-            to_write = trace.drop_vars(
-                [n for n, c in trace.coords.items() if c.ndim == 0]
-            )
-            to_write.to_zarr(file_path, region="auto", zarr_format=3, consolidated=False)
+            _write_point(store, trace, grid, sweep_dims)
             pbar.update(1)
 
 
@@ -93,48 +87,114 @@ def _resolve_sweep_point(sweep_axes, params_val):
 def _decorate_trace(trace, sweep_dims, static_coords):
     """
     Attach this sweep point to the trace Dataset:
-    - cast every variable to complex
+    - cast every variable to complex64
     - add each swept dim as a length-1 shared dimension (its current value)
     - attach static instrument params as scalar coordinates (no new dims)
     """
-    trace = trace.astype(complex)
-
-    # rename_map = {
-    #     name: f"{inst_name}_{name}"
-    #     for name in list(trace.data_vars) + list(trace.coords)
-    # }
-    # trace = trace.rename(rename_map)
-
-    trace = trace.expand_dims({
-        k: [np.atleast_1d(v).item() if np.atleast_1d(v).size == 1 else v]
-        for k, v in sweep_dims.items()
-    })
-
-    trace = trace.assign_coords({
-        k: (np.atleast_1d(v).item() if np.atleast_1d(v).size == 1 else v)
-        for k, v in static_coords.items()
-    })
-    return trace
+    trace = trace.astype(np.complex64)
+    trace = trace.expand_dims({k: [v] for k, v in sweep_dims.items()})
+    return trace.assign_coords(static_coords)
 
 
 def _chunking(da_var, sweep_names):
-    """Chunk swept dims by 64, keep every other dim as a single chunk."""
+    """One chunk per sweep point (swept dims chunked by 1), every other dim as a single chunk.
+
+    Each sweep point is then written exactly once, without reading back or rewriting its neighbours.
+    """
     return tuple(
-        64 if dim in sweep_names else da_var.sizes[dim]
+        1 if dim in sweep_names else da_var.sizes[dim]
         for dim in da_var.dims
     )
 
 
+def _sweep_grid(store, sweep_dims):
+    """{dim_name: values} of every swept dim, read once from the store (also correct when appending, flag_init=False)."""
+    return {dim: store[dim][:] for dim in sweep_dims}
+
+
+def _write_point(store, trace, grid, sweep_dims):
+    """Write one sweep point into the zarr store by integer index (no coordinate lookup in the store)."""
+    index = {dim: int(np.flatnonzero(grid[dim] == v)[0]) for dim, v in sweep_dims.items()}
+
+    for name, da_var in trace.data_vars.items():
+        array = store[name]
+        dims = array.metadata.dimension_names
+        key = tuple(index[d] if d in index else slice(None) for d in dims)
+        # the swept dims have length 1 in the trace; the integer index removes them
+        shape = tuple(n for n, k in zip(array.shape, key) if isinstance(k, slice))
+        array[key] = da_var.transpose(*dims).values.reshape(shape)
+
+
 def _init_zarr_store(file_path, trace, sweep_axes, sweep_dims, flag_init):
     """Build the full-size zarr template from the first trace."""
-    ds_dummy = scfg.create_dummy(trace, sweep_axes)
+    ds_dummy = _create_dummy(trace, sweep_axes)
 
     sweep_names = set(sweep_dims.keys())
     encoding = {
-        name: {"chunks": _chunking(da_var, sweep_names)}
+        name: {"chunks": _chunking(da_var, sweep_names),
+               "compressors": None}  # IQ noise does not compress; compression only costs CPU
         for name, da_var in ds_dummy.data_vars.items()
     }
 
     if flag_init:
         ds_dummy.to_zarr(file_path, mode='w', zarr_format=3,
                          encoding=encoding, consolidated=False)
+
+
+# %% sweep description and zarr template
+def _instr_status_coords(config_device):
+    """{'<instrument>_<param>': value} of the status of every instrument."""
+    coords = {}
+    for instance in config_device:
+        for key, value in instance.status.items():
+            coords[f"{instance.name}_{key}"] = value
+    return coords
+
+
+def _static_coords(status_coords, sweep_axes):
+    """The status coordinates that are not swept (stored as scalar coordinates)."""
+    swept = [name for axis in sweep_axes for name in axis['dim_name']]
+    return {k: v for k, v in status_coords.items() if k not in swept}
+
+
+def _sweep_axis_list(config_sweep):
+    """config_sweep = [axis, ...], axis = [[func, arg_name, values], ...] -> one dict per axis."""
+    sweep_axes = []
+    for linked_sweep in config_sweep:
+        axis = {'func': [], 'arg_name': [], 'vals': [], 'dim_name': []}
+        for func, key, vals in linked_sweep:
+            axis['func'].append(func)
+            axis['arg_name'].append(key)
+            axis['vals'].append(vals)
+            axis['dim_name'].append(f"{func.__self__.name}_{key}")
+        sweep_axes.append(axis)
+    return sweep_axes
+
+
+def _create_dummy(trace, sweep_axes):
+    """All-NaN template Dataset spanning the full sweep grid, built from the first trace.
+
+    Each data variable keeps its own dims:
+    - swept dim (listed in sweep_axes) -> the full sweep grid
+    - any other dim (the instrument's own axis, e.g. frequency or reps) -> the coords of the first trace
+    """
+    sweep_full = {}
+    for axis in sweep_axes:
+        for dim_name, vals in zip(axis['dim_name'], axis['vals']):
+            sweep_full[dim_name] = np.unique(vals)
+
+    data_vars = {}
+    coords = {}
+    for var_name, da_var in trace.data_vars.items():
+        dims_full = {d: sweep_full[d] if d in sweep_full else da_var.coords[d].values for d in da_var.dims}
+        coords |= dims_full
+        shape = tuple(len(v) for v in dims_full.values())
+        data_vars[var_name] = (tuple(dims_full), np.full(shape, np.nan, dtype=np.complex64))
+
+    ds_dummy = xr.Dataset(data_vars, coords=coords)
+
+    # carry over scalar / non-dimension coords (e.g. reps, static instrument params)
+    for aux_key in set(trace.coords) - set(trace.dims):
+        ds_dummy = ds_dummy.assign_coords({aux_key: trace.coords[aux_key].values})
+
+    return ds_dummy

@@ -1,26 +1,24 @@
 from dataclasses import dataclass, field
 from collections import namedtuple
+
 import numpy as np
+
+SweepItem = namedtuple('SweepItem', ['dr_ch', 'var', 'start', 'stop', 'expts', 'label'])
+
 
 @dataclass
 class sweep:
+    """tProc sweep of generator registers; the items of one sweep are stepped together.
+
+    var: 'freq' (start / stop in MHz) or 'gain' (start / stop as a fraction of full scale).
+    """
     soc: 'QickSoc'
     items: list = field(default_factory=list)
 
     def add(self, dr_ch, var, start, stop, expts, label):
         if var == 'gain':
-            _start = np.round(start * self.soc.get_maxv(gen_ch=dr_ch)).astype(int)
-            _stop = np.round(stop * self.soc.get_maxv(gen_ch=dr_ch)).astype(int)
+            maxv = self.soc.get_maxv(gen_ch=dr_ch)
+            start = np.round(start * maxv).astype(int)       # fraction -> register value
+            stop = np.round(stop * maxv).astype(int)
 
-        else:
-            _start = start
-            _stop = stop
-
-        _sweep = namedtuple('sweep', ['dr_ch', 'var', 'start', 'stop', 'expts', 'label'])(dr_ch=dr_ch,
-                                                                               var=var,
-                                                                               start=_start,
-                                                                               stop=_stop,
-                                                                               expts=expts,
-                                                                               label=label)
-
-        self.items.append(_sweep)
+        self.items.append(SweepItem(dr_ch, var, start, stop, expts, label))
