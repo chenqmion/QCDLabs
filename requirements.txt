@@ -3,3 +3,10 @@ nirfsg==1.0.1
 numpy==2.4.1
 pyvisa==1.16.1
 xarray==2025.12.0
+# Imported in the code but previously unlisted (added Dec 2026, unpinned — pin after a clean install check)
+zarr
+dask
+scipy
+qick
+tqdm
+PyQt5
