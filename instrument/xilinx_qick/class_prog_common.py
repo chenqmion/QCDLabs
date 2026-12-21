@@ -68,7 +68,12 @@ class SequenceProgram:
     def _single_shots(self):
         """I and Q of every repetition, per readout channel (raw ADC sums over the window)."""
         raw = self.get_raw()
-        return [r[..., 0] for r in raw], [r[..., 1] for r in raw]
+        i_data = []
+        q_data = []
+        for r in raw:                         # one array per readout channel, last axis: I, Q
+            i_data.append(r[..., 0])
+            q_data.append(r[..., 1])
+        return i_data, q_data
 
     def _sweep_coords(self, expt_pts):
         """Dims and coordinates of the tProc sweeps; none here, NDProg overrides it."""

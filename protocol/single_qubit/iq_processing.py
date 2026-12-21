@@ -9,9 +9,11 @@
     sig2 = proj.apply(iq2)      # the same projection applied to other data (e.g. the single shots)
     sigma = proj.error_of_mean(shots, dim='reps')   # standard error of the averaged signal
 
+    pops = three_state_populations(shots, z_g, z_e, z_f, dim='reps')  # P(e), P(f) from the references of g, e, f
+
 iq can be a numpy array or an xarray.DataArray of any shape; sig has the same shape, type and coordinates.
 
-Adding a method: write a function  data -> Projection  and register it in METHODS.
+Adding a method: write a function  data -> Projection  and add it to iq_projection.
 """
 import numpy as np
 import xarray as xr
@@ -41,7 +43,8 @@ class Projection:
 
 # %% linear projections: signal = Re[(z - center) * conj(direction)] / scale
 def _linear(method, center, direction, scale=1.0, **extra):
-    func = lambda z: np.real((z - center) * np.conj(direction)) / scale
+    def func(z):
+        return np.real((z - center) * np.conj(direction)) / scale
     return Projection(method, func, center=center, direction=direction, **extra)
 
 
@@ -75,10 +78,42 @@ def _phase(data):
     return Projection('phase', np.angle)
 
 
-METHODS = {'pca': _pca, 'reference': _reference, 'angle': _angle, 'abs': _abs, 'phase': _phase}
-
-
 def iq_projection(iq, method='pca', **kwargs):
-    """Return (signal, projection). See the module docstring."""
-    proj = METHODS[method](np.asarray(iq), **kwargs)
+    """Return (signal, projection). See the module docstring. kwargs: the parameters of the method (g and e for
+    'reference', angle (and center) for 'angle')."""
+    data = np.asarray(iq)
+    if method == 'pca':
+        proj = _pca(data)
+    elif method == 'reference':
+        proj = _reference(data, **kwargs)
+    elif method == 'angle':
+        proj = _angle(data, **kwargs)
+    elif method == 'abs':
+        proj = _abs(data)
+    elif method == 'phase':
+        proj = _phase(data)
+    else:
+        raise ValueError(f"unknown method '{method}': pca, reference, angle, abs or phase")
     return proj.apply(iq), proj
+
+
+def three_state_populations(shots, z_g, z_e, z_f, dim):
+    """P(e) and P(f) from the IQ of g, e, f (e.g. averaged references): z - z_g = P_e (z_e - z_g) + P_f (z_f - z_g),
+    two real equations (I and Q). Applied to each shot (it is linear), then averaged over dim.
+
+    Returns a dict: p_e, p_f (mean over dim), sigma_e, sigma_f (standard errors), sin_angle (sine of the angle between
+    z_e - z_g and z_f - z_g: near 0, f is not separable from the line g - e).
+    shots: xarray.DataArray of complex IQ with the dimension dim.
+    """
+    a = z_e - z_g
+    b = z_f - z_g
+    M_inv = np.linalg.inv(np.array([[a.real, b.real],
+                                    [a.imag, b.imag]]))
+    d = shots - z_g
+    p_e_shots = M_inv[0, 0] * np.real(d) + M_inv[0, 1] * np.imag(d)
+    p_f_shots = M_inv[1, 0] * np.real(d) + M_inv[1, 1] * np.imag(d)
+    n = shots.sizes[dim]
+    return {'p_e': p_e_shots.mean(dim=dim), 'p_f': p_f_shots.mean(dim=dim),
+            'sigma_e': p_e_shots.std(dim=dim, ddof=1) / np.sqrt(n),
+            'sigma_f': p_f_shots.std(dim=dim, ddof=1) / np.sqrt(n),
+            'sin_angle': abs((np.conj(a) * b).imag) / abs(a) / abs(b)}

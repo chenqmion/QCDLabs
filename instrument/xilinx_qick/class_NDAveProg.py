@@ -40,7 +40,7 @@ class NDProg(SequenceProgram, NDAveragerProgram):
     def _sweep_coords(self, expt_pts):
         """Dims and coordinates of the sweeps, in the order of the data axes (the last added sweep is outermost)."""
         dims, coords = [], []
-        for item, x in zip(self.sw_items[::-1], expt_pts[::-1]):
+        for item, x in zip(reversed(self.sw_items), reversed(expt_pts)):
             x = np.squeeze(x)
             if item.var == 'gain':
                 x = x / self.get_maxv(gen_ch=item.dr_ch)  # register value -> fraction of full scale

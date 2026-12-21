@@ -14,7 +14,6 @@ gain_a (readout pulse); calibrated pulses: pulse_cal = {'X_ge': {'tau_us', 'gain
 import os
 
 import numpy as np
-import yaml
 from ruamel.yaml import YAML
 
 _RENAME = {'freq_ge_hz': 'dr_freq_ge_hz',
@@ -32,32 +31,37 @@ def load_params(path):
     params['pulse_gaussian']['X_ge']['gain']
     """
     with open(path, 'r') as f:
-        sections = yaml.safe_load(f)
+        sections = YAML(typ='safe').load(f)
 
     params = {}
     for name, values in sections.items():
-        if not isinstance(values, dict):             # top-level value, e.g. pulse_file
-            params[name] = values
-        elif name.startswith('pulse_'):              # calibrated pulses of one shape
-            params[name] = values
-        else:
-            params.update(values)
+        if not isinstance(values, dict) or name.startswith('pulse_'):   # top-level value (pulse_file) or pulse section
+            entries = {name: values}
+        else:                                                            # section merged into the flat parameters
+            entries = values
+        for key, value in entries.items():
+            if key in params:                        # a later section would silently replace the earlier value
+                raise ValueError(f"{path}: '{key}' is defined twice (also in section '{name}')")
+            params[key] = value
     if 'pulse_file' in params:
         params['pulse_file'] = os.path.join(os.path.dirname(path), params['pulse_file'])
     return params
 
 
-def load_conf(params, pulse_shape='rectangular', test_shape=None, **overrides):
+def load_conf(params, pulse_shape='rectangular', test_shape=None, cal_shape=None, **overrides):
     """Sheet parameters: the flat parameters of load_params with the yaml names mapped to the sheet names (_RENAME),
     pulse_shape and pulse_cal (the section pulse_<pulse_shape>), test_shape and test_cal (the section
-    pulse_<test_shape>). Keyword arguments override them.
+    pulse_<test_shape>), cal_shape and cal_cal (the section pulse_<cal_shape>, if cal_shape is given). Keyword
+    arguments override them.
 
     A sample that is not calibrated yet has no section pulse_<shape>: then there is no pulse_cal (or test_cal), which
     the measurements without calibrated pulses (punch-out, Rabi) do not need.
 
-    pulse_shape: shape of the pulses of the sheets: 'rectangular', 'gaussian', or else the name of a pulse in the file
-                 pulse_file.
+    pulse_shape: shape of the pulses of the sheets: 'rectangular', 'gaussian', 'gaussian_drag' (pulse_shapes.
+                 PULSE_SHAPES), or else the name of a pulse in the file pulse_file.
     test_shape:  shape of the pulse under test (interleaved in sheet_rb); None: pulse_shape.
+    cal_shape:   shape of the calibrated pulses used besides pulse_shape (e.g. X_ef for rb_final 'f' in sheet_rb);
+                 None: none.
     params: the dict of load_params, or the file name.
 
     params = load_params('sample_4_params.yaml')
@@ -69,13 +73,22 @@ def load_conf(params, pulse_shape='rectangular', test_shape=None, **overrides):
     if test_shape is None:
         test_shape = pulse_shape
 
-    conf = {_RENAME.get(name, name): value for name, value in params.items() if not isinstance(value, dict)}
+    conf = {}
+    for name, value in params.items():
+        if isinstance(value, dict):              # a section pulse_<shape>: only those of pulse_shape and test_shape
+            continue
+        if name in _RENAME:
+            name = _RENAME[name]
+        conf[name] = value
     conf['pulse_shape'] = pulse_shape
     conf['test_shape'] = test_shape
+    conf['cal_shape'] = cal_shape
     if f'pulse_{pulse_shape}' in params:
         conf['pulse_cal'] = params[f'pulse_{pulse_shape}']
     if f'pulse_{test_shape}' in params:
         conf['test_cal'] = params[f'pulse_{test_shape}']
+    if cal_shape is not None:
+        conf['cal_cal'] = params[f'pulse_{cal_shape}']
     conf.update(overrides)
     return conf
 
@@ -110,28 +123,3 @@ def update_params(path, *keys, **values):
     with open(path, 'w') as f:
         rt.dump(sections, f)
 
-
-def update_needed(path, ref_path, keys, new, sigma, n_sigma=2):
-    """Whether to write the new calibration new (standard error sigma) to the daily yaml path, at keys (e.g.
-    ('pulse_gaussian', 'X_ge', 'gain')).
-
-    Yes if the value is not calibrated in path yet: missing, or still that of the reference yaml ref_path from which the
-    daily copy was made (the first calibration of the day is always written). Otherwise only if the change is
-    significant, |new - old| > n_sigma * sigma: a smaller change is noise, and writing it would make the value wander.
-    """
-    def value(p):
-        with open(p, 'r') as f:
-            v = yaml.safe_load(f)
-        for key in keys:
-            if not isinstance(v, dict) or key not in v:
-                return None
-            v = v[key]
-        return v
-
-    old = value(path)
-    if old is None or old == value(ref_path):
-        print(f"{'.'.join(keys)}: first calibration of the day -> update")
-        return True
-    significant = abs(new - old) > n_sigma * sigma
-    print(f"{'.'.join(keys)}: change {(new - old) / sigma:+.1f} sigma -> {'update' if significant else 'keep'}")
-    return significant

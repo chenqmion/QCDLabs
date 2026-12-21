@@ -40,4 +40,8 @@ def unitary(pulse_names):
 def recovery(pulse_names):
     """Index of the Clifford equal to the inverse of the pulse sequence (up to a global phase: |tr(A^dag B)| = 2)."""
     u_inv = unitary(pulse_names).conj().T
-    return next(k for k, c in enumerate(CLIFFORDS) if np.isclose(abs(np.trace(unitary(c).conj().T @ u_inv)), 2))
+    for k in range(len(CLIFFORDS)):
+        overlap = np.trace(unitary(CLIFFORDS[k]).conj().T @ u_inv)
+        if np.isclose(abs(overlap), 2):
+            return k
+    raise ValueError(f'no Clifford is the inverse of {pulse_names}')

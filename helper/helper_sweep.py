@@ -61,10 +61,20 @@ def _prepare_output(file_path, flag_init):
 
 
 def _value_iterator(sweep_axes):
-    """Yield one tuple of per-axis value-tuples for each point in the sweep grid."""
-    return itertools.product(
-        *[list(zip(*axis['vals'])) for axis in sweep_axes]
-    )
+    """All points of the sweep grid, the last axis innermost. A point has one entry per axis: the tuple of the values of
+    the entries of that axis, which are stepped together (k-th value of each)."""
+    points_per_axis = []
+    for axis in sweep_axes:
+        n_points = len(axis['vals'][0])
+        points = []
+        for k in range(n_points):
+            point = []
+            for vals in axis['vals']:
+                point.append(vals[k])
+            points.append(tuple(point))
+        points_per_axis.append(points)
+    # every combination of one point of each axis (nested loops, the last axis innermost)
+    return itertools.product(*points_per_axis)
 
 
 def _resolve_sweep_point(sweep_axes, params_val):
@@ -77,8 +87,11 @@ def _resolve_sweep_point(sweep_axes, params_val):
     sweep_dims = {}
 
     for axis, val_tuple in zip(sweep_axes, params_val):
-        for i, func in enumerate(axis["func"]):
-            sweep_calls.setdefault(func, {})[axis["arg_name"][i]] = val_tuple[i]
+        for i in range(len(axis["func"])):
+            func = axis["func"][i]
+            if func not in sweep_calls:
+                sweep_calls[func] = {}
+            sweep_calls[func][axis["arg_name"][i]] = val_tuple[i]
             sweep_dims[axis["dim_name"][i]] = val_tuple[i]
 
     return sweep_calls, sweep_dims
@@ -92,7 +105,10 @@ def _decorate_trace(trace, sweep_dims, static_coords):
     - attach static instrument params as scalar coordinates (no new dims)
     """
     trace = trace.astype(np.complex64)
-    trace = trace.expand_dims({k: [v] for k, v in sweep_dims.items()})
+    new_dims = {}
+    for dim, value in sweep_dims.items():
+        new_dims[dim] = [value]
+    trace = trace.expand_dims(new_dims)
     return trace.assign_coords(static_coords)
 
 
@@ -101,40 +117,55 @@ def _chunking(da_var, sweep_names):
 
     Each sweep point is then written exactly once, without reading back or rewriting its neighbours.
     """
-    return tuple(
-        1 if dim in sweep_names else da_var.sizes[dim]
-        for dim in da_var.dims
-    )
+    chunks = []
+    for dim in da_var.dims:
+        if dim in sweep_names:
+            chunks.append(1)
+        else:
+            chunks.append(da_var.sizes[dim])
+    return tuple(chunks)
 
 
 def _sweep_grid(store, sweep_dims):
     """{dim_name: values} of every swept dim, read once from the store (also correct when appending, flag_init=False)."""
-    return {dim: store[dim][:] for dim in sweep_dims}
+    grid = {}
+    for dim in sweep_dims:
+        grid[dim] = store[dim][:]
+    return grid
 
 
 def _write_point(store, trace, grid, sweep_dims):
     """Write one sweep point into the zarr store by integer index (no coordinate lookup in the store)."""
-    index = {dim: int(np.flatnonzero(grid[dim] == v)[0]) for dim, v in sweep_dims.items()}
+    # position of this point along each swept dim
+    index = {}
+    for dim, value in sweep_dims.items():
+        index[dim] = int(np.flatnonzero(grid[dim] == value)[0])
 
     for name, da_var in trace.data_vars.items():
         array = store[name]
         dims = array.metadata.dimension_names
-        key = tuple(index[d] if d in index else slice(None) for d in dims)
-        # the swept dims have length 1 in the trace; the integer index removes them
-        shape = tuple(n for n, k in zip(array.shape, key) if isinstance(k, slice))
-        array[key] = da_var.transpose(*dims).values.reshape(shape)
+        # swept dims: the integer position (which removes the dim); the other dims: all of them
+        key = []
+        shape = []
+        for d, n in zip(dims, array.shape):
+            if d in index:
+                key.append(index[d])
+            else:
+                key.append(slice(None))
+                shape.append(n)
+        # the swept dims have length 1 in the trace: reshape drops them
+        array[tuple(key)] = da_var.transpose(*dims).values.reshape(shape)
 
 
 def _init_zarr_store(file_path, trace, sweep_axes, sweep_dims, flag_init):
     """Build the full-size zarr template from the first trace."""
     ds_dummy = _create_dummy(trace, sweep_axes)
 
-    sweep_names = set(sweep_dims.keys())
-    encoding = {
-        name: {"chunks": _chunking(da_var, sweep_names),
-               "compressors": None}  # IQ noise does not compress; compression only costs CPU
-        for name, da_var in ds_dummy.data_vars.items()
-    }
+    sweep_names = list(sweep_dims)
+    encoding = {}
+    for name, da_var in ds_dummy.data_vars.items():
+        encoding[name] = {"chunks": _chunking(da_var, sweep_names),
+                          "compressors": None}     # IQ noise does not compress; compression only costs CPU
 
     if flag_init:
         ds_dummy.to_zarr(file_path, mode='w', zarr_format=3,
@@ -153,8 +184,14 @@ def _instr_status_coords(config_device):
 
 def _static_coords(status_coords, sweep_axes):
     """The status coordinates that are not swept (stored as scalar coordinates)."""
-    swept = [name for axis in sweep_axes for name in axis['dim_name']]
-    return {k: v for k, v in status_coords.items() if k not in swept}
+    swept = []
+    for axis in sweep_axes:
+        swept.extend(axis['dim_name'])
+    static = {}
+    for name, value in status_coords.items():
+        if name not in swept:
+            static[name] = value
+    return static
 
 
 def _sweep_axis_list(config_sweep):
@@ -186,15 +223,23 @@ def _create_dummy(trace, sweep_axes):
     data_vars = {}
     coords = {}
     for var_name, da_var in trace.data_vars.items():
-        dims_full = {d: sweep_full[d] if d in sweep_full else da_var.coords[d].values for d in da_var.dims}
-        coords |= dims_full
-        shape = tuple(len(v) for v in dims_full.values())
-        data_vars[var_name] = (tuple(dims_full), np.full(shape, np.nan, dtype=np.complex64))
+        dims = []
+        shape = []
+        for d in da_var.dims:
+            if d in sweep_full:
+                values = sweep_full[d]
+            else:
+                values = da_var.coords[d].values
+            coords[d] = values
+            dims.append(d)
+            shape.append(len(values))
+        data_vars[var_name] = (tuple(dims), np.full(tuple(shape), np.nan, dtype=np.complex64))
 
     ds_dummy = xr.Dataset(data_vars, coords=coords)
 
     # carry over scalar / non-dimension coords (e.g. reps, static instrument params)
-    for aux_key in set(trace.coords) - set(trace.dims):
-        ds_dummy = ds_dummy.assign_coords({aux_key: trace.coords[aux_key].values})
+    for aux_key in trace.coords:
+        if aux_key not in trace.dims:
+            ds_dummy = ds_dummy.assign_coords({aux_key: trace.coords[aux_key].values})
 
     return ds_dummy

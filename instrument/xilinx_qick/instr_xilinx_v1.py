@@ -1,23 +1,13 @@
 import os
 import sys
 
-import functools
-
 import numpy as np
-import qick.qick_asm
-from tqdm.auto import tqdm
 
 driver_path = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, driver_path)
 
-# QICK makes a new progress bar for every acquire; with leave=False it disappears when done, so a software sweep
-# (do_sweep) shows a single bar that refills for every point
-qick.qick_asm.tqdm = functools.partial(tqdm, leave=False)
-
 from class_AveProg import Prog
 from class_NDAveProg import NDProg
-
-PROGRAMS = {'AveragerProgram': Prog, 'NDAveragerProgram': NDProg}
 
 
 class XilinxProg:
@@ -74,44 +64,66 @@ class XilinxProg:
         self._config = {}
         self._sheet(self)
 
-    def add(self, **kwargs):
-        self._config.update(kwargs)
+    def add(self, name, value):
+        """Part of the config of the program, built by the sheet: a net ('nt_...'), a tProc sweep ('sw_...') or the
+        sequence ('sq_dr', 'sq_wf', 'sq_ro')."""
+        self._config[name] = value
 
     # %% description
     @property
     def config(self):
-        return {"name": self.name,
-                "reps": self.reps,
-                "soft_avgs": self.soft_avgs,
-                "expts": self.expts,
-                "start_src": self.start_src,
-                "sync_delay": self.sync_delay,
-                "pins_trig": self.pins_trig,
-                "single_shot": self.single_shot} | self._config
+        """Config of the QICK program: the settings of the card and the parts built by the sheet (add)."""
+        config = {"name": self.name,
+                  "reps": self.reps,
+                  "soft_avgs": self.soft_avgs,
+                  "expts": self.expts,
+                  "start_src": self.start_src,
+                  "sync_delay": self.sync_delay,
+                  "pins_trig": self.pins_trig,
+                  "single_shot": self.single_shot}
+        config.update(self._config)
+        return config
 
     @property
     def status(self):
         """Scalar params, stored as scalar coordinates by do_sweep (a tProc sweep [start, stop, n] is a data axis)."""
-        scalars = {name: value for name, value in self._params.items() if np.isscalar(value)}
-        return scalars | {'sync_delay': self.sync_delay}
+        status = {}
+        for name, value in self._params.items():
+            if np.isscalar(value):
+                status[name] = value
+        status['sync_delay'] = self.sync_delay
+        return status
 
     # %% data
     def _waveforms(self):
-        """The waveforms of the program, in the order of the upload (class_prog_common: per generator, by name)."""
-        return tuple((ch, name, waveform['i_data'].tobytes(), waveform['q_data'].tobytes())
-                     for ch, waveforms in sorted(self._config['sq_wf'].items())
-                     for name, waveform in sorted(waveforms.items()))
+        """The waveforms of the program, in the order of the upload (class_prog_common: per generator, by name), as
+        bytes: two programs with equal waveforms give equal tuples."""
+        result = []
+        for ch, waveforms in sorted(self._config['sq_wf'].items()):
+            for name, waveform in sorted(waveforms.items()):
+                result.append((ch, name, waveform['i_data'].tobytes(), waveform['q_data'].tobytes()))
+        return tuple(result)
 
-    def acquire(self, progress=True, step_rounds=False):
+    def acquire(self, progress=False, step_rounds=False):
         """Run the program. Its waveforms are uploaded only if they differ from those of the last acquire of the same
-        experiment (register_sweep): the upload takes most of the time of a short acquisition, e.g. in RB."""
+        experiment (register_sweep): the upload takes most of the time of a short acquisition, e.g. in RB.
+
+        progress: QICK's progress bar of this acquisition. Off by default: do_sweep shows the progress of the sweep, and
+        a closed bar of every acquisition is left in the notebook as 'Error displaying widget: model not found'."""
         mode = self.mode
         if mode == 'auto':
             # tProc sweeps in the config -> NDAveragerProgram, otherwise AveragerProgram
-            has_sweep = any(name.startswith('sw_') for name in self._config)
-            mode = 'NDAveragerProgram' if has_sweep else 'AveragerProgram'
+            mode = 'AveragerProgram'
+            for name in self._config:
+                if name.startswith('sw_'):
+                    mode = 'NDAveragerProgram'
 
-        self._prog_cache = PROGRAMS[mode](soccfg=self.soccfg, cfg=self.config)
+        if mode == 'NDAveragerProgram':
+            self._prog_cache = NDProg(soccfg=self.soccfg, cfg=self.config)
+        elif mode == 'AveragerProgram':
+            self._prog_cache = Prog(soccfg=self.soccfg, cfg=self.config)
+        else:
+            raise ValueError(f"mode must be 'auto', 'AveragerProgram' or 'NDAveragerProgram', not '{mode}'")
         self.soc.reset_gens()  # clear any DC or periodic values on generators
         waveforms = self._waveforms()
         data = self._prog_cache.acquire(self.soc, start_src=self.start_src, load_pulses=waveforms != self._uploaded,
@@ -121,7 +133,9 @@ class XilinxProg:
 
     def acquire_decimated(self, progress=True):
         """ADC time trace of one repetition (to check the readout window timing)."""
-        self._prog_cache = Prog(soccfg=self.soccfg, cfg=self.config | {'reps': 1})
+        config = self.config
+        config['reps'] = 1
+        self._prog_cache = Prog(soccfg=self.soccfg, cfg=config)
         self.soc.reset_gens()
         self._uploaded = None         # uploads its own waveforms
         return self._prog_cache.acquire_decimated(self.soc, progress=progress)

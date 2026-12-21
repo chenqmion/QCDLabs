@@ -20,7 +20,9 @@ class net:
 
     @property
     def dr_nqz(self):
-        return 1 if self.dr_frequency <= FS_DAC_MHZ / 2 else 2
+        if self.dr_frequency <= FS_DAC_MHZ / 2:
+            return 1
+        return 2
 
     @property
     def dr_frequency_cyl(self):

@@ -1,6 +1,6 @@
 """Sheets: one function per experiment. A sheet reads its parameters from the attributes of the card (set by
 register_sweep / sweep, see params.load_conf) and builds the config: nets and tProc sweeps (set_qubit_resonator) and the
-pulse sequence. The pulses (calibration -> envelopes): pulses.py."""
+pulse sequence. The pulses (calibration -> envelopes): pulses.py. Randomized benchmarking: rb.py; AllXY: allxy.py."""
 import os
 import sys
 
@@ -13,14 +13,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from class_net import net
 from class_sweep import sweep
 from composer_v1 import sequence
-from pulses import scale, readout_pulse, ge_pulse, calibrated_pulses, ef_pulse, add_ef_pulse, rb_pulses
-from clifford import CLIFFORDS, recovery
+from pulses import (scale, readout_pulse, ge_pulse, cal_pulse, calibrated_pulses, ef_pulse, add_ef_pulse, phase_shifted,
+                    truncated, zero_padded, reference_pulses)
 
 
 # %% nets and tProc sweeps
 def _start(value):
     """Value of a parameter that is a scalar, or the first value of a tProc sweep [start, stop, n]."""
-    return value if np.isscalar(value) else value[0]
+    if np.isscalar(value):
+        return value
+    return value[0]
 
 
 def add_sweep(xilinx_1, name, dr_ch, var, value, unit, label):
@@ -33,7 +35,7 @@ def add_sweep(xilinx_1, name, dr_ch, var, value, unit, label):
     start, stop, expts = value
     sw = sweep(soc=xilinx_1.soccfg)
     sw.add(dr_ch, var, start / unit, stop / unit, expts, label=label)
-    xilinx_1.add(**{name: sw})
+    xilinx_1.add(name, sw)
 
 
 def set_qubit_resonator(xilinx_1):
@@ -43,27 +45,27 @@ def set_qubit_resonator(xilinx_1):
     """
     # qubit
     f_q_mhz = _start(xilinx_1.dr_freq_ge_hz) / 1e6
-    xilinx_1.add(nt_q=net(soc=xilinx_1.soccfg, dr_ch=xilinx_1.dr_ch_q, ro_ch=xilinx_1.ro_ch_q, dr_frequency=f_q_mhz))
+    xilinx_1.add('nt_q', net(soc=xilinx_1.soccfg, dr_ch=xilinx_1.dr_ch_q, ro_ch=xilinx_1.ro_ch_q, dr_frequency=f_q_mhz))
     add_sweep(xilinx_1, 'sw_freq_ge', xilinx_1.dr_ch_q, 'freq', xilinx_1.dr_freq_ge_hz, 1e6, 'dr_freq_ge_hz')
 
     # resonator: the readout (ADC) is demodulated at the drive frequency
     f_a_mhz = _start(xilinx_1.dr_freq_a_hz) / 1e6
-    xilinx_1.add(nt_a=net(soc=xilinx_1.soccfg, dr_ch=xilinx_1.dr_ch_a, ro_ch=xilinx_1.ro_ch_a,
-                          dr_frequency=f_a_mhz, ro_frequency=f_a_mhz))
+    xilinx_1.add('nt_a', net(soc=xilinx_1.soccfg, dr_ch=xilinx_1.dr_ch_a, ro_ch=xilinx_1.ro_ch_a,
+                             dr_frequency=f_a_mhz, ro_frequency=f_a_mhz))
     add_sweep(xilinx_1, 'sw_freq_a', xilinx_1.dr_ch_a, 'freq', xilinx_1.dr_freq_a_hz, 1e6, 'dr_freq_a_hz')
     add_sweep(xilinx_1, 'sw_gain_a', xilinx_1.dr_ch_a, 'gain', xilinx_1.gain_a, 1, 'gain_a')
 
 
 # %% readout
-def _readout(xilinx_1, seq, t_ro_us):
+def readout(xilinx_1, seq, t_ro_us):
     """Readout pulse at t_ro_us, ADC window at the end of the readout pulse, then sleep."""
     seq.add_pulse(xilinx_1.dr_ch_a, t_ro_us, 'ro_a')
     seq.add_measure(xilinx_1.ro_ch_a, t_ro_us + (xilinx_1.tau_a_us - xilinx_1.tau_adc_us), xilinx_1.tau_adc_us)
     seq.add_sleep(xilinx_1.sleep_us)
 
-    xilinx_1.add(sq_dr=seq.dr_sequence)
-    xilinx_1.add(sq_wf=seq.dr_waveforms)
-    xilinx_1.add(sq_ro=seq.ro_sequence)
+    xilinx_1.add('sq_dr', seq.dr_sequence)
+    xilinx_1.add('sq_wf', seq.dr_waveforms)
+    xilinx_1.add('sq_ro', seq.ro_sequence)
 
 
 # %% sheets
@@ -74,7 +76,7 @@ def sheet_punch_out(xilinx_1):
     pulses = {'ro_a': readout_pulse(xilinx_1)}
 
     seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
-    _readout(xilinx_1, seq, 0)
+    readout(xilinx_1, seq, 0)
 
 
 def sheet_rabi(xilinx_1):
@@ -110,7 +112,7 @@ def sheet_rabi(xilinx_1):
             add_ef_pulse(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q), 'rabi', 0)
         seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
 
-    _readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
+    readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
 
 
 def sheet_t1(xilinx_1):
@@ -122,7 +124,7 @@ def sheet_t1(xilinx_1):
 
     seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
     seq.add_pulse(xilinx_1.dr_ch_q, 0, 'X_ge')
-    _readout(xilinx_1, seq, tau_X + xilinx_1.tau_delay_us)
+    readout(xilinx_1, seq, tau_X + xilinx_1.tau_delay_us)
 
 
 def sheet_ramsey(xilinx_1):
@@ -140,12 +142,15 @@ def sheet_ramsey(xilinx_1):
     set_qubit_resonator(xilinx_1)
 
     phase = 2 * np.pi * xilinx_1.virtual_detuning_hz * 1e-6 * xilinx_1.tau_delay_us
-    phase += {'x': 0, 'y': np.pi / 2}[xilinx_1.ramsey_axis]
+    if xilinx_1.ramsey_axis == 'y':
+        phase = phase + np.pi / 2
+    elif xilinx_1.ramsey_axis != 'x':
+        raise ValueError(f"ramsey_axis must be 'x' or 'y', not '{xilinx_1.ramsey_axis}'")
 
     if xilinx_1.transition == 'ge':
         pulses = calibrated_pulses(xilinx_1, ['X_ge/2'])
         x2 = pulses['X_ge/2']
-        pulses['X_ge/2 second'] = {'t_data': x2['t_data'], 's_data': x2['s_data'] * np.exp(1j * phase)}
+        pulses['X_ge/2 second'] = phase_shifted(x2, np.exp(1j * phase))
         tau_X = x2['t_data'][-1]
 
         seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
@@ -163,93 +168,80 @@ def sheet_ramsey(xilinx_1):
         add_ef_pulse(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q) + xilinx_1.tau_delay_us, 'X_ef/2', phase)
         seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
 
-    _readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
+    readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
 
 
 def sheet_fine_amplitude(xilinx_1):
-    """Error amplification of the rotation angle of fine_gate ('X_ge' or 'X_ge/2' of pulse_cal), at its gain.
+    """Error amplification of the rotation angle of fine_gate ('X_ge' or 'X_ge/2' of the shape test_shape, test_cal),
+    at its gain.
 
-    X_ge/2 (puts the state on the equator, where the readout is most sensitive to the angle), fine_reps times fine_gate,
-    readout: an angle error d_theta per gate tilts the state by fine_reps * d_theta (fitting.fit_fine_amplitude).
-    fine_reference 'g' (no pulse) or 'e' (X_ge): the readout of g and e, to convert the signal into P(e) with its sign;
-    '' the sequence.
+    X_ge/2 of cal_shape (cal_cal; puts the state on the equator, where the readout is most sensitive to the angle),
+    fine_reps times fine_gate of test_shape, readout: an angle error d_theta per gate tilts the state by
+    fine_reps * d_theta (fitting.fit_fine_amplitude).
+    fine_reference: the readout of the reference states, to convert the signal into populations:
+        'g': no pulse;
+        'e': X_ge of cal_shape;
+        'f': X_ge, then X_ef of cal_shape (cal_cal['X_ef'], after section 2.2): with it, P(f) of the sequence
+             (iq_processing.three_state_populations), e.g. the leakage of the n gates;
+        '': the sequence.
+    The references and X_ge/2 are the calibrated pulses of cal_shape, so that they do not depend on the pulse under
+    test. load_conf(params, cal_shape=..., test_shape=...); calibrating cal_shape itself: test_shape = cal_shape.
     """
     set_qubit_resonator(xilinx_1)
 
-    pulses = calibrated_pulses(xilinx_1, ['X_ge', 'X_ge/2'])
+    pulses = reference_pulses(xilinx_1, ['X_ge', 'X_ge/2'])
+    pulses['test'] = cal_pulse(xilinx_1, xilinx_1.test_shape, xilinx_1.test_cal[xilinx_1.fine_gate])
+    if xilinx_1.fine_reference == 'f':
+        x_ef = xilinx_1.cal_cal['X_ef']
+        pulses['X_ef'] = ef_pulse(xilinx_1, x_ef['tau_us'], x_ef['gain'], xilinx_1.cal_shape)
 
     seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
-    seq.add_waveforms(xilinx_1.dr_ch_q, ['X_ge', 'X_ge/2'])      # the same for the references: uploaded once
+    seq.add_waveforms(xilinx_1.dr_ch_q, ['X_ge', 'X_ge/2', 'test'])      # the same for the references: uploaded once
     if xilinx_1.fine_reference == 'e':
         seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
+    elif xilinx_1.fine_reference == 'f':
+        seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
+        seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ef')                    # its phase does not matter
     elif xilinx_1.fine_reference == '':
         seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge/2')
         for _ in range(xilinx_1.fine_reps):
-            seq.add_pulse_after(xilinx_1.dr_ch_q, xilinx_1.fine_gate)
-    _readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
+            seq.add_pulse_after(xilinx_1.dr_ch_q, 'test')
+    readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
 
 
-# %% randomized benchmarking (Cliffords: clifford.py)
-def sheet_rb(xilinx_1):
-    """Randomized benchmarking: rb_length random Cliffords (random generator seeded with rb_seed), the Clifford that
-    undoes them, readout. Ideally the qubit ends in g (rb_final = 0), or in e with an X_ge after the recovery Clifford
-    (rb_final = 1): the difference of the two signals has no offset and needs no g / e references.
-
-    Interleaved RB: rb_interleave = name of a pulse (e.g. 'X_ge', 'X_ge/2', 'I'), of the shape test_shape (calibration
-    test_cal), played after each random Clifford; the recovery Clifford includes it. rb_interleave = '': standard RB.
-    Gate error r = (1 - p_interleaved / p_standard) / 2.
-
-    The Cliffords are made of the pulses of pulses.rb_pulses of the shape pulse_shape (calibration pulse_cal).
+def sheet_time_evolution(xilinx_1):
+    """Time evolution during a pulse: evo_gate ('X_ge' or 'X_ge/2' of the shape test_shape, test_cal) cut at
+    tau_evo_us after its start (pulses.truncated), readout. Sweep tau_evo_us in software from 0 to the length of the
+    pulse (tau_us of test_cal): the readout follows the state during the pulse.
+    evo_reference: the readout of the reference states (calibrated pulses of cal_shape, cal_cal), to convert the signal
+    into populations:
+        'g': no pulse;
+        'e': X_ge of cal_shape;
+        'f': X_ge, then X_ef of cal_shape (as in sheet_ramsey for 'ef'; at dr_freq_ef_hz);
+        '': the cut pulse (none for tau_evo_us = 0).
+    load_conf(params, cal_shape=..., test_shape=...).
+    With 'g', 'e', 'f': z = P_g z_g + P_e z_e + P_f z_f, P_g + P_e + P_f = 1 gives P_e and P_f from the averaged IQ
+    (if z_f is not on the line through z_g and z_e).
+    QICK plays waveforms of at least 3 fabric cycles (~4.9 ns): a shorter cut pulse is followed by zeros up to that
+    length, so its readout comes up to ~4.9 ns later (no drive in between).
     """
     set_qubit_resonator(xilinx_1)
 
-    pulses = {'ro_a': readout_pulse(xilinx_1)}
-    pulses |= rb_pulses(xilinx_1, xilinx_1.pulse_shape, xilinx_1.pulse_cal)
-    test = rb_pulses(xilinx_1, xilinx_1.test_shape, xilinx_1.test_cal)
-    pulses |= {'test_' + name: pulse for name, pulse in test.items()}
-
-    rng = np.random.default_rng(xilinx_1.rb_seed)
-    names = []                                       # ideal gates, for the recovery Clifford
-    played = []                                      # pulses played: the interleaved one is the test pulse
-    for c in rng.integers(len(CLIFFORDS), size=xilinx_1.rb_length):
-        names += CLIFFORDS[c]
-        played += CLIFFORDS[c]
-        if xilinx_1.rb_interleave:
-            names.append(xilinx_1.rb_interleave)
-            played.append('test_' + xilinx_1.rb_interleave)
-    played += CLIFFORDS[recovery(names)]
-    if xilinx_1.rb_final == 1:
-        played.append('X_ge')                        # ideally ends in e
+    pulses = reference_pulses(xilinx_1, ['X_ge'])
+    if xilinx_1.evo_reference == 'f':
+        x_ef = xilinx_1.cal_cal['X_ef']
+        pulses['X_ef'] = ef_pulse(xilinx_1, x_ef['tau_us'], x_ef['gain'], xilinx_1.cal_shape)
+    if xilinx_1.evo_reference == '' and xilinx_1.tau_evo_us > 0:
+        full = cal_pulse(xilinx_1, xilinx_1.test_shape, xilinx_1.test_cal[xilinx_1.evo_gate])
+        t_min_us = 3 / xilinx_1.soccfg['gens'][xilinx_1.dr_ch_q]['f_fabric']      # QICK: at least 3 fabric cycles
+        pulses['evo'] = zero_padded(truncated(full, xilinx_1.tau_evo_us), t_min_us)
 
     seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
-    seq.add_waveforms(xilinx_1.dr_ch_q, [name for name in pulses if name != 'ro_a'])    # all sequences: uploaded once
-    for name in played:
-        seq.add_pulse_after(xilinx_1.dr_ch_q, name)
-    _readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
-
-
-# %% AllXY
-# the 21 pairs of gates, the first letter played first: X, Y: pi; x, y: pi/2; I: a wait as long as X. Ideal P(e): 0 for
-# the first 5, 1/2 for the next 12, 1 for the last 4 (Reed, PhD thesis, Yale 2013)
-ALLXY = ['II', 'XX', 'YY', 'XY', 'YX',
-         'xI', 'yI', 'xy', 'yx', 'xY', 'yX', 'Xy', 'Yx', 'xX', 'Xx', 'yY', 'Yy',
-         'XI', 'YI', 'xx', 'yy']
-ALLXY_IDEAL = np.array([0] * 5 + [0.5] * 12 + [1] * 4)
-
-
-def sheet_allxy(xilinx_1):
-    """AllXY: the pair of gates allxy_pair (an element of ALLXY, e.g. 'xY': X/2 then Y) of the shape pulse_shape
-    (calibration pulse_cal; Y = X * 1j as in sheet_rb), readout. The pattern of the deviations from ALLXY_IDEAL shows the
-    error: amplitude (steps), drive detuning or phase errors during the pulses (zig-zag between the pairs xY / yX,
-    Xy / Yx)."""
-    set_qubit_resonator(xilinx_1)
-
-    pulses = {'ro_a': readout_pulse(xilinx_1)}
-    pulses |= rb_pulses(xilinx_1, xilinx_1.pulse_shape, xilinx_1.pulse_cal)
-    names = {'I': 'I', 'X': 'X_ge', 'Y': 'Y_ge', 'x': 'X_ge/2', 'y': 'Y_ge/2'}
-
-    seq = sequence(soc=xilinx_1.soccfg, pulse_kit=pulses)
-    seq.add_waveforms(xilinx_1.dr_ch_q, list(names.values()))   # all pairs: uploaded once
-    for gate in xilinx_1.allxy_pair:
-        seq.add_pulse_after(xilinx_1.dr_ch_q, names[gate])
-    _readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))
+    if xilinx_1.evo_reference == 'e':
+        seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
+    elif xilinx_1.evo_reference == 'f':
+        seq.add_pulse_after(xilinx_1.dr_ch_q, 'X_ge')
+        add_ef_pulse(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q), 'X_ef', 0)
+    elif 'evo' in pulses:
+        seq.add_pulse_after(xilinx_1.dr_ch_q, 'evo')
+    readout(xilinx_1, seq, seq.end_us(xilinx_1.dr_ch_q))

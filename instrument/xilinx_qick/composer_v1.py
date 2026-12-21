@@ -47,7 +47,9 @@ class sequence:
         start_cyl = int(np.round(self.soc.us2cycles(t)))
         pulse_cyl = {'name': pulse_name, 'start_cyl': start_cyl, 'stop_cyl': start_cyl + played_cyl}
 
-        pulses = self.dr_sequence.setdefault(dr_ch, [])
+        if dr_ch not in self.dr_sequence:
+            self.dr_sequence[dr_ch] = []
+        pulses = self.dr_sequence[dr_ch]
         if len(pulses) > 0 and start_cyl < pulses[-1]['stop_cyl']:
             pulses[-1] = pulse_cyl
         else:
@@ -66,14 +68,13 @@ class sequence:
         self.add_pulse(dr_ch, self.end_us(dr_ch), pulse_name)
 
     def _waveform(self, dr_ch, pulse_name):
-        """DAC samples of the kit pulse on dr_ch, computed once per sequence and kept in dr_waveforms for the upload.
-        The last fabric cycle (samps_per_clk DAC samples) of the waveform is dropped."""
-        waveforms = self.dr_waveforms.setdefault(dr_ch, {})
+        """DAC samples of the kit pulse on dr_ch, computed once per sequence and kept in dr_waveforms for the upload."""
+        if dr_ch not in self.dr_waveforms:
+            self.dr_waveforms[dr_ch] = {}
+        waveforms = self.dr_waveforms[dr_ch]
         if pulse_name not in waveforms:
-            samps_per_clk = self.soc['gens'][dr_ch]['samps_per_clk']
             pulse_cyl = self.load_pulse(dr_ch, pulse_name)
-            waveforms[pulse_name] = {'i_data': pulse_cyl['i_data'][:-samps_per_clk],
-                                     'q_data': pulse_cyl['q_data'][:-samps_per_clk]}
+            waveforms[pulse_name] = {'i_data': pulse_cyl['i_data'], 'q_data': pulse_cyl['q_data']}
         return waveforms[pulse_name]
 
     def add_waveforms(self, dr_ch, pulse_names):
@@ -84,20 +85,26 @@ class sequence:
             self._waveform(dr_ch, pulse_name)
 
     def load_pulse(self, dr_ch, pulse_name):
-        """Envelope from the kit, resampled at the DAC sample rate of dr_ch and scaled to DAC units."""
+        """Envelope from the kit, sampled at the DAC sample times of dr_ch and scaled to DAC units.
+
+        The samples are at t_k = k / f_DAC for t_k <= length (the DAC plays them at its own rate, so the pulse keeps its
+        length and frequencies), then zeros up to a whole number of fabric cycles (samps_per_clk samples): the whole
+        envelope is played, and the played length is that of the uploaded array.
+        """
         pulse = self.pulse_kit[pulse_name]
 
         t_data = pulse['t_data'] - pulse['t_data'][0]
         s_data = pulse['s_data']
         length_us = t_data[-1]
 
-        # linear interpolation onto the DAC samples
+        samps_per_clk = self.soc['gens'][dr_ch]['samps_per_clk']
+        f_dac_mhz = self.soc['gens'][dr_ch]['f_fabric'] * samps_per_clk     # DAC samples per us
+
+        # linear interpolation onto the DAC sample times within the pulse
         fun_i = make_interp_spline(t_data, np.real(s_data), k=1)
         fun_q = make_interp_spline(t_data, np.imag(s_data), k=1)
-
-        n_samples = np.round(self.soc.us2cycles(length_us, gen_ch=dr_ch) * self.soc['gens'][dr_ch]['samps_per_clk']).astype(int)
-
-        t_new = np.linspace(0, length_us, n_samples)
+        n_samples = int(np.floor(length_us * f_dac_mhz + 1e-9)) + 1         # t_k = k / f_DAC <= length_us
+        t_new = np.arange(n_samples) / f_dac_mhz
         s_new = fun_i(t_new) + 1j * fun_q(t_new)
 
         if 'df_mhz' in pulse:
@@ -107,6 +114,11 @@ class sequence:
         # the DAC full scale is |s| = 1; a larger envelope is scaled down to it (this also absorbs rounding,
         # e.g. |exp(i phi)| = 1 + 1e-16 for a detuned pulse)
         s_new = s_new / max(1, np.max(np.abs(s_new)))
+
+        # zeros up to a whole number of fabric cycles
+        n_cycles = int(np.ceil(n_samples / samps_per_clk))
+        n_zeros = n_cycles * samps_per_clk - n_samples
+        s_new = np.concatenate([s_new, np.zeros(n_zeros)])
 
         maxv = self.soc.get_maxv(gen_ch=dr_ch)
         return {'name': pulse_name,

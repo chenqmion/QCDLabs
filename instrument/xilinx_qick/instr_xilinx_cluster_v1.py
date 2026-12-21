@@ -47,7 +47,10 @@ class XilinxCluster:
     def acquire(self):
         self.master_card.pins_trig = self.pins_trig
         data_list = self.loop.run_until_complete(self.sync_acquire())
-        return xr.merge([prog._raw2dataset(raw_data) for prog, raw_data in zip(self.progs, data_list)])
+        datasets = []
+        for prog, raw_data in zip(self.progs, data_list):
+            datasets.append(prog._raw2dataset(raw_data))
+        return xr.merge(datasets)
 
     async def wrap_round(self, prog):
         return await self.loop.run_in_executor(None, prog.finish_round)
@@ -59,10 +62,15 @@ class XilinxCluster:
             self.progs.append(card._prog_cache)
 
         while True:
+            # one round on every card, in parallel; the block waits until all are finished
             async with asyncio.TaskGroup() as tg:
-                tasks = [tg.create_task(self.wrap_round(prog)) for prog in self.progs]
+                tasks = []
+                for prog in self.progs:
+                    tasks.append(tg.create_task(self.wrap_round(prog)))
 
-            results = [task.result() for task in tasks]
+            results = []
+            for task in tasks:
+                results.append(task.result())
             if not any(results):
                 break
             if not all(results):              # the cards are out of sync: the data would not belong together

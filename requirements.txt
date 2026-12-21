@@ -1,4 +1,4 @@
-# Python 3.12 (zarr >= 3.4 needs it)
+# Python >= 3.12 (zarr >= 3.4 needs it); the measurement PC runs 3.14
 
 # QICK client: must match the software version on the RFSoC boards ("QICK running on RFSoC4x2, software version 0.2.381")
 qick==0.2.381
@@ -9,8 +9,7 @@ scipy
 xarray==2025.12.0
 zarr>=3.4            # 3.1.3 - 3.3: random PermissionError when writing to a network drive on Windows (no retry of the rename)
 dask
-pyyaml
-ruamel.yaml          # update_params: writes the yaml back with its comments
+ruamel.yaml          # params.py: reads the yaml, and writes it back with its comments (update_params)
 tqdm
 
 # notebooks

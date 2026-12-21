@@ -46,14 +46,18 @@ class FitResult:
         return self.model(np.asarray(x, dtype=float), *self.popt)
 
     def __repr__(self):
-        return "\n".join(f"{name} = {self.params[name]:.6g} ± {self.errors[name]:.2g}" for name in self.params)
+        lines = []
+        for name in self.params:
+            lines.append(f"{name} = {self.params[name]:.6g} ± {self.errors[name]:.2g}")
+        return "\n".join(lines)
 
 
 def _arrays(x, y, sigma):
     """numpy float arrays (the inputs may be xarray)."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
-    sigma = None if sigma is None else np.asarray(sigma, dtype=float)
+    if sigma is not None:
+        sigma = np.asarray(sigma, dtype=float)
     return x, y, sigma
 
 
@@ -161,7 +165,9 @@ def fit_ramsey_xy(tau_us, s_x, s_y, sigma_x=None, sigma_y=None):
 
     x = (np.concatenate([t, t]), np.concatenate([np.zeros(len(t), bool), np.ones(len(t), bool)]))
     y = np.concatenate([s_x, s_y])
-    sigma = None if sigma_x is None else np.concatenate([sigma_x, sigma_y])
+    sigma = None
+    if sigma_x is not None:
+        sigma = np.concatenate([sigma_x, sigma_y])
     bounds = ([0, -np.inf, -np.inf, -np.inf, 0], [np.inf, np.inf, np.inf, np.inf, np.inf])
     return _fit(model, ['A', 'C', 'f', 'phi', 't2'], x, y, sigma, p0, bounds)
 
@@ -190,8 +196,11 @@ def fit_fine_amplitude(n, p_e, theta0, sigma=None):
     # period 2 pi / max(n), the grid is much finer)
     eps_list = np.linspace(-1.5, 1.5, 31)
     d_list = np.linspace(-0.49, 0.49, 401) * theta0
-    cost = [[np.sum((p_e - model(n, e, d)) ** 2) for d in d_list] for e in eps_list]
-    i_eps, i_d = np.unravel_index(np.argmin(cost), np.shape(cost))
+    cost = np.zeros((len(eps_list), len(d_list)))
+    for i in range(len(eps_list)):
+        for j in range(len(d_list)):
+            cost[i, j] = np.sum((p_e - model(n, eps_list[i], d_list[j])) ** 2)
+    i_eps, i_d = np.unravel_index(np.argmin(cost), cost.shape)
     p0 = [eps_list[i_eps], d_list[i_d]]
     bounds = ([-np.pi / 2, -theta0 / 2], [np.pi / 2, theta0 / 2])
     return _fit(model, ['eps', 'd_theta'], n, p_e, sigma, p0, bounds)
@@ -212,7 +221,8 @@ def _map(x, f_drive, sig, sigma):
     """Axes and data of a 2D map [f_drive, x] as flat arrays for curve_fit."""
     X, F = np.meshgrid(x, f_drive)
     sig = np.asarray(sig, dtype=float).ravel()
-    sigma = None if sigma is None else np.asarray(sigma, dtype=float).ravel()
+    if sigma is not None:
+        sigma = np.asarray(sigma, dtype=float).ravel()
     return (X.ravel(), F.ravel()), sig, sigma
 
 
@@ -231,8 +241,11 @@ def fit_rabi_vs_gain(gain, f_drive, sig, tau_us, sigma=None):
     # there sig = C + A (1 - cos(2 pi f g)) / 2, f = 1 / (2 gain_pi)
     sig_2d = np.asarray(sig, dtype=float)
     i = np.argmax(np.std(sig_2d, axis=1))
-    row = fit_cosine(gain, sig_2d[i], sigma=None if sigma is None else sigma[i])
-    A1, f, phi, C1 = (row.params[k] for k in ['A', 'f', 'phi', 'C'])
+    sigma_row = None
+    if sigma is not None:
+        sigma_row = sigma[i]
+    row = fit_cosine(gain, sig_2d[i], sigma=sigma_row)
+    A1, f, phi, C1 = row.params['A'], row.params['f'], row.params['phi'], row.params['C']
     p0 = [-2 * A1 * np.cos(phi), C1 + A1 * np.cos(phi), f_drive[i], 1 / (2 * f)]
 
     x, y, s = _map(gain, f_drive, sig, sigma)
@@ -254,8 +267,11 @@ def fit_rabi_vs_time(tau_us, f_drive, sig, sigma=None):
     # there sig = C + A (1 - cos(2 pi f t)) / 2, f = 1 / (2 tau_pi)
     sig_2d = np.asarray(sig, dtype=float)
     i = np.argmax(np.std(sig_2d, axis=1))
-    row = fit_damped_cosine(tau_us, sig_2d[i], sigma=None if sigma is None else sigma[i])
-    A1, f, phi, C1 = (row.params[k] for k in ['A', 'f', 'phi', 'C'])
+    sigma_row = None
+    if sigma is not None:
+        sigma_row = sigma[i]
+    row = fit_damped_cosine(tau_us, sig_2d[i], sigma=sigma_row)
+    A1, f, phi, C1 = row.params['A'], row.params['f'], row.params['phi'], row.params['C']
     p0 = [-2 * A1 * np.cos(phi), C1 + A1 * np.cos(phi), f_drive[i], 1 / (2 * f)]
 
     x, y, s = _map(tau_us, f_drive, sig, sigma)
@@ -284,9 +300,13 @@ def fit_ramsey(tau_us, f_drive, sig, sigma=None):
     #        the traces do not start there: t0 and the detuned pi/2 pulses shift their phase.)
     # t0 = 0
     sig_2d = np.asarray(sig, dtype=float)
-    fringe_mhz = np.array([_freq_guess(tau_us, row) for row in sig_2d])
+    fringe_mhz = np.zeros(len(sig_2d))
+    for i in range(len(sig_2d)):
+        fringe_mhz[i] = _freq_guess(tau_us, sig_2d[i])
     f0_list = np.linspace(f_drive[0], f_drive[-1], 8 * len(f_drive))
-    cost = [np.sum(np.abs(fringe_mhz - np.abs(f_drive - f0) / 1e6)) for f0 in f0_list]
+    cost = np.zeros(len(f0_list))
+    for k in range(len(f0_list)):
+        cost[k] = np.sum(np.abs(fringe_mhz - np.abs(f_drive - f0_list[k]) / 1e6))
     f0_hz = f0_list[np.argmin(cost)]
     i0 = np.argmin(np.abs(f_drive - f0_hz))
     if sig_2d[i0, 0] > np.mean(sig_2d):
